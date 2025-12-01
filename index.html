@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔥 실시간 할 일 목록 (To-Do List) - Firebase + Tailwind CSS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 커스텀 스크롤바 스타일 */
+        #todo-list-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        #todo-list-container::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1; /* slate-300 */
+            border-radius: 4px;
+        }
+        #todo-list-container::-webkit-scrollbar-track {
+            background: #f1f5f9; /* slate-100 */
+        }
+        /* 날짜 입력 필드의 기본 높이 조정 */
+        #todo-due-date {
+            height: 42px; /* 버튼 및 텍스트 입력과 일치하도록 조정 */
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8 flex items-center justify-center">
+
+    <div class="w-full max-w-2xl bg-white shadow-2xl rounded-xl p-6 sm:p-8">
+
+        <header class="mb-6 border-b pb-4">
+            <h1 class="text-3xl font-extrabold text-indigo-700 mb-1 flex items-center">
+                <svg class="w-7 h-7 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"></path></svg>
+                실시간 할 일 목록
+            </h1>
+            <p id="user-info" class="text-sm text-gray-500 font-medium truncate mb-3">
+                인증 중...
+            </p>
+            
+            <div class="space-y-3">
+                <div id="points-display" class="text-base font-medium text-gray-600 flex items-center border-b border-gray-200 pb-2">
+                    <span class="mr-2 text-xl text-yellow-500">🏆</span> 총 누적 포인트: 
+                    <span id="current-points" class="ml-2 text-2xl font-extrabold text-indigo-600">0</span> 점
+                </div>
+                
+                <div id="level-display" class="bg-indigo-100 p-3 rounded-lg border border-indigo-200 shadow-sm">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-sm font-semibold text-indigo-700">현재 레벨: <span id="current-level" class="text-xl font-extrabold">1</span></span>
+                        <span class="text-xs text-indigo-500"><span id="points-to-next">100</span>점 남음 (다음 레벨까지)</span>
+                    </div>
+                    <div class="w-full bg-indigo-200 rounded-full h-2.5">
+                        <div id="level-progress" class="bg-indigo-600 h-2.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+        </header>
+        
+        <form id="todo-form" class="space-y-3 mb-6">
+            <div class="flex gap-2">
+                <input 
+                    type="text" 
+                    id="todo-input" 
+                    placeholder="할 일 내용을 입력하세요"
+                    class="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 shadow-sm"
+                    required
+                >
+                <button 
+                    type="submit"
+                    id="add-button"
+                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-lg shadow-md transition duration-150 transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
+                    disabled
+                >
+                    추가
+                </button>
+            </div>
+            <div class="flex items-center gap-2 text-sm text-gray-500">
+                <label for="todo-due-date" class="pl-1 font-medium flex-shrink-0">마감일:</label>
+                <input 
+                    type="date" 
+                    id="todo-due-date" 
+                    class="p-2 border border-gray-300 rounded-lg focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 shadow-sm w-full"
+                >
+            </div>
+        </form>
+
+        <div id="todo-list-container" class="max-h-[32rem] overflow-y-auto">
+            <ul id="todo-list" class="space-y-3">
+                <li id="loading-message" class="text-center text-gray-500 p-4">
+                    <svg class="animate-spin h-5 w-5 mr-3 inline text-indigo-500" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    데이터 로딩 중...
+                </li>
+            </ul>
+        </div>
+
+        <div id="error-message" class="mt-4 p-3 bg-red-100 border border-red-400 text-red-700 rounded-lg hidden">
+        </div>
+
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, addDoc, updateDoc, deleteDoc, serverTimestamp, doc, setDoc, increment, where, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ----------------------------------------------------
+        // 0. 환경 변수 및 초기화 설정
+        // 🚨🚨🚨 이 부분을 본인의 Firebase 설정으로 **반드시** 변경해야 합니다. 🚨🚨🚨
+        // ----------------------------------------------------
+
+        // STEP 1: Firebase Project Settings에서 가져온 자신의 설정을 여기에 붙여넣으세요.
+        const firebaseConfig = {
+             // 🔴 YOUR_API_KEY를 실제 값으로 대체하세요! 이 값이 오류의 원인입니다.
+             apiKey: "AIzaSyC...실제키", 
+             authDomain: "your-project-id.firebaseapp.com",
+             projectId: "Rofrol",
+             storageBucket: "your-project-id.appspot.com",
+             messagingSenderId: "9876543210",
+             appId: "1:9876543210:web:abcdefghijkl" // 🔴 이 값도 실제 값으로 대체하세요.
+        };
+        
+        // STEP 2: appId는 firebaseConfig에서 가져오거나, 없으면 기본값을 사용합니다.
+        const appId = firebaseConfig.appId || 'local-todo-app'; 
+        const initialAuthToken = null; // 커스텀 토큰은 사용하지 않으므로 null 유지
+
+        // Firebase 서비스 초기화
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        // DOM 요소 캐싱 (생략... 원본 코드와 동일)
+        const todoForm = document.getElementById('todo-form');
+        const todoInput = document.getElementById('todo-input');
+        const todoDueDateInput = document.getElementById('todo-due-date');
+        const todoList = document.getElementById('todo-list');
+        const userInfo = document.getElementById('user-info');
+        const addButton = document.getElementById('add-button');
+        const loadingMessage = document.getElementById('loading-message');
+        const errorMessageDiv = document.getElementById('error-message');
+        const currentPointsSpan = document.getElementById('current-points');
+        const currentLevelSpan = document.getElementById('current-level');
+        const pointsToNextSpan = document.getElementById('points-to-next');
+        const levelProgressDiv = document.getElementById('level-progress');
+
+        let currentUserId = null;
+        let isAuthReady = false;
+
+        // 에러 메시지 표시 함수
+        const displayError = (message, isFirebaseError = true) => {
+            console.error(isFirebaseError ? "Firebase Error:" : "App Error:", message);
+            errorMessageDiv.textContent = `오류 발생: ${message}`;
+            errorMessageDiv.classList.remove('hidden');
+        };
+
+        // Firestore 컬렉션 참조를 생성하는 함수
+        const getTodosCollectionRef = (userId) => {
+            // 할 일 목록 경로: /artifacts/{appId}/users/{userId}/todos
+            const path = `artifacts/${appId}/users/${userId}/todos`;
+            return collection(db, path);
+        };
+
+        // Firestore 사용자 프로필 문서 참조를 생성하는 함수 (포인트 저장용)
+        const getUserProfileDocRef = (userId) => {
+            // 프로필 문서 경로: /artifacts/{appId}/users/{userId}/profile/points_data
+            const path = `artifacts/${appId}/users/${userId}/profile`;
+            return doc(db, path, 'points_data');
+        };
+        
+        // 포인트 및 레벨 UI 업데이트 함수
+        const updatePointsDisplay = (totalPoints) => {
+            const points = totalPoints || 0;
+            
+            // 레벨 계산 로직: 100점당 1 레벨 (레벨 1부터 시작)
+            const level = Math.floor(points / 100) + 1; 
+            const pointsInCurrentLevel = points % 100;
+            const pointsToNextLevel = 100 - pointsInCurrentLevel;
+            const progressPercentage = (pointsInCurrentLevel / 100) * 100;
+
+            // UI 업데이트
+            currentPointsSpan.textContent = points.toLocaleString();
+            currentLevelSpan.textContent = level;
+            pointsToNextSpan.textContent = pointsToNextLevel;
+            levelProgressDiv.style.width = `${progressPercentage}%`;
+        };
+
+        // 주어진 dueDate(YYYY-MM-DD)가 오늘보다 미래인지 확인합니다.
+        const isFutureDate = (dueDateString) => {
+            if (!dueDateString) return false;
+            
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            const due = new Date(dueDateString);
+            due.setHours(0, 0, 0, 0);
+
+            return due > today;
+        };
+
+        // ----------------------------------------------------
+        // 1. 초기 인증 (Custom Token 또는 익명)
+        // ----------------------------------------------------
+        (async () => {
+            try {
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    // 익명 인증으로 대체 (로컬 테스트 및 단순 사용에 적합)
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                // 이 에러를 잡으면 이제 API 키 오류가 아닌 다른 인증 문제만 발생해야 합니다.
+                displayError(`초기 인증 실패: ${error.message}`); 
+            }
+        })();
+
+
+        // ----------------------------------------------------
+        // 2. 인증 상태 리스너 & 실시간 동기화 시작
+        // ----------------------------------------------------
+        onAuthStateChanged(auth, (user) => {
+            isAuthReady = true;
+            if (user) {
+                currentUserId = user.uid;
+                userInfo.textContent = `✅ 로그인됨 | User ID: ${user.uid}`;
+                addButton.disabled = false;
+                
+                const loading = document.getElementById('loading-message');
+                if (loading) loading.remove();
+
+                listenForTodos();
+                loadUserProfile();
+            } else {
+                currentUserId = null;
+                userInfo.textContent = '인증 실패 또는 로그아웃 상태. 데이터를 불러올 수 없습니다.';
+                addButton.disabled = true;
+                todoList.innerHTML = '<li class="text-center text-gray-400 p-4">인증이 완료되면 할 일 목록이 표시됩니다.</li>';
+                updatePointsDisplay(0);
+            }
+        });
+        
+        // ----------------------------------------------------
+        // 3. 사용자 프로필(포인트) 로딩 및 실시간 동기화
+        // ----------------------------------------------------
+        const loadUserProfile = () => {
+            if (!currentUserId) return;
+
+            const profileDocRef = getUserProfileDocRef(currentUserId);
+
+            onSnapshot(profileDocRef, (docSnap) => {
+                const totalPoints = docSnap.exists() ? (docSnap.data().points || 0) : 0;
+                updatePointsDisplay(totalPoints);
+            }, (error) => {
+                displayError(`프로필(포인트) 로딩 실패: ${error.message}`);
+            });
+        };
+
+        // 포인트 업데이트 함수
+        const updatePoints = async (amount) => {
+            if (!currentUserId) return;
+            try {
+                const profileDocRef = getUserProfileDocRef(currentUserId);
+                
+                await setDoc(profileDocRef, {
+                    points: increment(amount)
+                }, { merge: true });
+
+            } catch (error) {
+                displayError(`포인트 업데이트 실패: ${error.message}`);
+            }
+        };
+
+        // ----------------------------------------------------
+        // 4. 할 일 항목 렌더링 함수
+        // ----------------------------------------------------
+        const renderTodoItem = (todo) => {
+            const itemId = todo.id;
+            
+            // 1. 잠금 상태 확인: 마감일이 있고, 완료되지 않았으며, 미래 날짜인 경우 잠금
+            const isLocked = todo.dueDate && !todo.completed && isFutureDate(todo.dueDate); 
+
+            // 항목 <li> 생성
+            const listItem = document.createElement('li');
+            listItem.id = `todo-${itemId}`;
+            listItem.className = `flex items-center justify-between p-4 bg-gray-50 border border-gray-200 rounded-lg shadow-sm transition duration-150 ${todo.completed ? 'opacity-60 line-through bg-green-50' : 'hover:bg-gray-100'} ${isLocked ? 'border-yellow-400 bg-yellow-50 hover:bg-yellow-100' : ''}`;
+
+            // 텍스트, 체크박스, 마감일 영역을 포함하는 컨테이너
+            const textContainer = document.createElement('div');
+            textContainer.className = 'flex items-center flex-grow min-w-0';
+
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = todo.completed;
+            // 2. 체크박스 비활성화: 완료되었거나 (읽기 전용), 미래 날짜로 잠긴 경우 (입력 방지)
+            checkbox.disabled = todo.completed || isLocked; 
+            checkbox.className = 'w-5 h-5 text-indigo-600 bg-gray-100 border-gray-300 rounded focus:ring-indigo-500 cursor-pointer flex-shrink-0';
+            
+            // 잠금 상태인 경우 체크박스 스타일 변경 및 커서 변경
+            if (isLocked) {
+                checkbox.className = 'w-5 h-5 bg-gray-200 border-gray-300 rounded cursor-not-allowed flex-shrink-0';
+            }
+
+            // onchange 이벤트에 isLocked 상태를 함께 전달
+            checkbox.onchange = () => toggleComplete(itemId, todo.completed, isLocked); 
+
+            const textSpan = document.createElement('span');
+            textSpan.textContent = todo.text;
+            textSpan.className = `ml-3 text-gray-800 break-words ${todo.completed ? 'text-gray-500' : ''}`;
+
+            textContainer.appendChild(checkbox);
+            textContainer.appendChild(textSpan);
+
+            // 마감일 표시
+            if (todo.dueDate) {
+                const dueDateSpan = document.createElement('span');
+                dueDateSpan.textContent = ` (마감: ${todo.dueDate.replace(/-/g, '.')}${isLocked ? ' 🔒' : ''})`; // 잠금 아이콘 추가
+                dueDateSpan.className = `ml-3 text-xs font-semibold px-2 py-0.5 rounded-full ${todo.completed ? 'bg-gray-200 text-gray-500' : (isLocked ? 'bg-yellow-300 text-yellow-900' : 'bg-indigo-100 text-indigo-700')} flex-shrink-0`;
+                textContainer.appendChild(dueDateSpan);
+            }
+
+            listItem.appendChild(textContainer);
+
+            // 삭제 버튼
+            const deleteButton = document.createElement('button');
+            deleteButton.className = 'ml-4 p-2 text-red-500 hover:text-red-700 transition duration-150 rounded-full hover:bg-red-100 flex-shrink-0';
+            deleteButton.innerHTML = `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>`;
+            deleteButton.onclick = () => deleteTodo(itemId);
+            
+            listItem.appendChild(deleteButton);
+            
+            return listItem;
+        };
+
+        // ----------------------------------------------------
+        // 5. Firestore CRUD 함수
+        // ----------------------------------------------------
+
+        // 할 일 추가 (마감일별 5개 항목 제한 로직 포함)
+        const addTodo = async (text) => {
+            if (!currentUserId) return;
+            
+            const dueDate = todoDueDateInput.value.trim() || null; 
+
+            try {
+                const todosCollection = getTodosCollectionRef(currentUserId);
+
+                // [START] 마감일별 5개 항목 제한 로직
+                if (dueDate) {
+                    const q = query(
+                        todosCollection, 
+                        where("dueDate", "==", dueDate),
+                        where("completed", "==", false)
+                    );
+                    const snapshot = await getDocs(q);
+
+                    const maxTodosPerDay = 5;
+                    if (snapshot.size >= maxTodosPerDay) {
+                        displayError(`마감일(${dueDate})에 미완료된 할 일은 최대 ${maxTodosPerDay}개까지 설정할 수 있습니다. 완료된 할 일은 제한에 포함되지 않습니다.`, false);
+                        return;
+                    }
+                }
+                // [END] 마감일별 5개 항목 제한 로직
+                
+                await addDoc(todosCollection, {
+                    text: text,
+                    completed: false,
+                    dueDate: dueDate,
+                    createdAt: serverTimestamp()
+                });
+                
+                todoInput.value = '';
+                todoDueDateInput.value = ''; 
+                errorMessageDiv.classList.add('hidden'); 
+            } catch (error) {
+                displayError(`할 일 추가 실패: ${error.message}`);
+            }
+        };
+
+        // 완료 상태 토글 (포인트 로직 포함, 잠금 체크 추가)
+        const toggleComplete = async (itemId, currentStatus, isLocked) => {
+            if (!currentUserId) return;
+            
+            // [잠금 로직] 미래 날짜로 잠겨있고, 현재 완료되지 않은 상태(즉, 완료하려는 시도)라면 중단
+            if (isLocked && !currentStatus) {
+                displayError("마감일이 지나지 않은 할 일은 미리 완료할 수 없습니다. 마감일이 되면 잠금이 자동으로 해제됩니다.", false);
+                
+                const listItem = document.getElementById(`todo-${itemId}`);
+                if (listItem) {
+                     const checkbox = listItem.querySelector('input[type="checkbox"]');
+                     if (checkbox) checkbox.checked = currentStatus;
+                }
+                return; 
+            }
+
+            try {
+                const docRef = doc(getTodosCollectionRef(currentUserId), itemId);
+                await updateDoc(docRef, {
+                    completed: !currentStatus
+                });
+
+                // 할 일을 완료(false -> true)했을 때만 포인트를 부여합니다.
+                if (!currentStatus) {
+                    await updatePoints(10);
+                }
+
+            } catch (error) {
+                displayError(`상태 업데이트 실패: ${error.message}`);
+            }
+        };
+
+        // 할 일 삭제
+        const deleteTodo = async (itemId) => {
+            if (!currentUserId) return;
+            try {
+                const docRef = doc(getTodosCollectionRef(currentUserId), itemId);
+                await deleteDoc(docRef);
+            } catch (error) {
+                displayError(`할 일 삭제 실패: ${error.message}`);
+            }
+        };
+
+        // ----------------------------------------------------
+        // 6. 실시간 동기화 (Snapshot Listener)
+        // ----------------------------------------------------
+
+        const listenForTodos = () => {
+            if (!currentUserId || !isAuthReady) return;
+
+            const todosCollection = getTodosCollectionRef(currentUserId);
+            const q = query(todosCollection);
+
+            onSnapshot(q, (snapshot) => {
+                
+                let allTodos = [];
+
+                snapshot.docs.forEach(doc => {
+                    const data = doc.data();
+                    allTodos.push({
+                        id: doc.id,
+                        text: data.text,
+                        completed: data.completed,
+                        dueDate: data.dueDate, 
+                        createdAt: data.createdAt
+                    });
+                });
+
+                // 클라이언트 기반 정렬: 'createdAt'을 기준으로 최신 항목이 위로 오도록 정렬
+                allTodos.sort((a, b) => {
+                    const timeA = a.createdAt ? a.createdAt.toDate().getTime() : 0;
+                    const timeB = b.createdAt ? b.createdAt.toDate().getTime() : 0;
+                    return timeB - timeA; // 내림차순 (최신 항목이 위로)
+                });
+
+                // 목록 전체를 비우고 정렬된 항목으로 다시 채우기
+                todoList.innerHTML = '';
+                
+                if (allTodos.length === 0) {
+                     todoList.innerHTML = '<li class="text-center text-gray-400 p-4">✅ 모든 할 일을 완료하셨습니다! 새로운 할 일을 추가해보세요.</li>';
+                     return;
+                }
+
+                allTodos.forEach(todo => {
+                    todoList.appendChild(renderTodoItem(todo));
+                });
+
+            }, error => {
+                displayError(`실시간 동기화 실패: ${error.message}`);
+            });
+        };
+
+        // ----------------------------------------------------
+        // 7. 이벤트 리스너
+        // ----------------------------------------------------
+        todoForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = todoInput.value.trim();
+            if (text && currentUserId) {
+                addTodo(text);
+            }
+        });
+    </script>
+</body>
+</html>
